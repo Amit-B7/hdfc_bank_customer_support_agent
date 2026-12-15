@@ -1,0 +1,23 @@
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Virtual environments
+.venv/
+venv/
+
+# Python cache
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Generated local Qdrant vector store (rebuild via tools/ingest.py)
+qdrant_storage/
+
+# Optional: personal notes & IDE/OS files
+# roadmap/
+.vscode/
+Thumbs.db
+
+roadmap/
