@@ -43,7 +43,7 @@ llm = ChatGroq(
 
 # Separate LLM for generating search queries
 query_llm = ChatGroq(
-    model="openai/gpt-oss-120b",
+    model="openai/gpt-oss-20b",
     groq_api_key=os.getenv("GROQ_API_KEY"),
     temperature=0
 )
@@ -69,11 +69,10 @@ Rules:
 2. Make queries specific and suitable for vector search.
 3. Include relevant product names and banking terms.
 4. Do not generate duplicate queries.
-5. Generate a maximum of 4 queries.
-6. If the message contains only one intent, generate
+5. If the message contains only one intent, generate
    only one query.
-7. Do not answer the user's question.
-8. Return ONLY a valid JSON array of strings.
+6. Do not answer the user's question.
+7. Return ONLY a valid JSON array of strings.
 
 Example:
 
@@ -123,8 +122,8 @@ User question:
             if isinstance(q, str) and q.strip()
         ]
 
-        # Keep at most four queries
-        queries = queries[:4]
+        # # Keep at most four queries
+        # queries = queries[:4]
 
         if not queries:
             return [user_question]
@@ -150,7 +149,7 @@ def parallel_retrieval(queries: list[str]) -> list[dict]:
 
         documents = retrieve_documents(
             query,
-            limit=3
+            limit=7
         )
 
         return documents or []
@@ -272,23 +271,46 @@ def search_bank_related_queries(question: str) -> str:
         reverse=True
     )
 
-    # Return combined context
+    # Return structured context
+
     results = []
 
-    for doc in documents:
+    for index, doc in enumerate(documents, 1):
 
-        results.append(
-            f"""
-Document ID: {doc.get('doc_id')}
-Title: {doc.get('title')}
-Relevance Score: {doc.get('rerank_score', 'N/A')}
+        results.append({
+            "document_number": index,
+            "document_id": doc.get("doc_id"),
+            "title": doc.get("title"),
+            "relevance_score": round(
+                doc.get("rerank_score", 0), 4
+            ),
+            "search_query": doc.get("search_query"),
+            "content": doc.get("content")
+        })
 
-Content:
-{doc.get('content')}
-"""
-        )
+    return json.dumps(
+        {
+            "total_documents": len(results),
+            "documents": results
+        },
+        indent=2,
+        ensure_ascii=False
+    )
 
-    return "\n\n".join(results)
+#     for doc in documents:
+
+#         results.append(
+#             f"""
+# Document ID: {doc.get('doc_id')}
+# Title: {doc.get('title')}
+# Relevance Score: {doc.get('rerank_score', 'N/A')}
+
+# Content:
+# {doc.get('content')}
+# """
+#         )
+
+#     return "\n\n".join(results)
 
 
 # --------------------------------------------------

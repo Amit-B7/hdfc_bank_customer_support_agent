@@ -5,6 +5,8 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 import psycopg
+from psycopg_pool import ConnectionPool
+
 from pgvector import Vector
 from pgvector.psycopg import register_vector
 
@@ -25,9 +27,33 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 
 MODEL_NAME = "sentence-transformers/all-MiniLM-L6-v2"
 
+# --------------------------------------------------
+# 2. Create connection pool
+# -------------
+
+connection_pool = ConnectionPool(
+
+    conninfo=DATABASE_URL,
+
+    min_size=4,
+
+    max_size=10,
+
+    kwargs={
+        "options": "-c search_path=public,extensions"
+    },
+
+    configure=register_vector,
+
+    open=True
+
+)
+
+print("Database connection pool initialized.")
+
 
 # --------------------------------------------------
-# 2. Load embedding model
+# 3. Load embedding model
 # --------------------------------------------------
 
 print("Loading embedding model...")
@@ -36,7 +62,7 @@ model = SentenceTransformer(MODEL_NAME)
 
 
 # --------------------------------------------------
-# 3. Load reranker
+# 4. Load reranker
 # --------------------------------------------------
 
 print("Loading reranker...")
@@ -47,7 +73,7 @@ reranker = CrossEncoder(
 
 
 # --------------------------------------------------
-# 4. Retrieval function
+# 5. Retrieval function
 # --------------------------------------------------
 
 def retrieve_documents(question: str, limit: int = 3):
@@ -60,14 +86,9 @@ def retrieve_documents(question: str, limit: int = 3):
     ).tolist()
 
 
-    # 2. Connect to Supabase
+    # 2. Get an existing connection from pool
 
-    with psycopg.connect(
-        DATABASE_URL,
-        options="-c search_path=public,extensions"
-    ) as conn:
-
-        register_vector(conn)
+    with connection_pool.connection() as conn:
 
         # 3. Retrieve similar documents using pgvector
 
@@ -111,7 +132,7 @@ def retrieve_documents(question: str, limit: int = 3):
 
             "content": result[2],
 
-            "qdrant_score": float(result[3])
+            "pgvector_score": float(result[3])
 
         })
 
@@ -149,13 +170,12 @@ def retrieve_documents(question: str, limit: int = 3):
         key=lambda x: x["rerank_score"],
         reverse=True
     )
-
-
+    
     return reranked_docs
 
 
 # --------------------------------------------------
-# 5. Test retrieval
+# 6. Test retrieval
 # --------------------------------------------------
 
 # if __name__ == "__main__":
@@ -191,7 +211,7 @@ def retrieve_documents(question: str, limit: int = 3):
 
 #         print(
 #             "Retrieved score:",
-#             round(doc["qdrant_score"], 4)
+#             round(doc["pgvector_score"], 4)
 #         )
 
 #         print("Content:", doc["content"])
