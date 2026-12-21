@@ -1,4 +1,5 @@
 from agent.agent import chat
+from security.pii_detector import anonymize_pii
 
 def main():
     while True:
@@ -6,8 +7,10 @@ def main():
 
         if user_input == "quit":
             break
-            
-        response = chat(user_input)
+
+        masked_input = anonymize_pii(user_input) 
+        response = chat(masked_input)
+
         print("Agent:", response)
 
 if __name__ == "__main__":

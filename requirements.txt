@@ -5,3 +5,8 @@ langchain-groq
 pgvector
 sentence-transformers
 psycopg
+fastapi
+uvicorn
+presidio-analyzer
+presidio-anonymizer
+spacy
