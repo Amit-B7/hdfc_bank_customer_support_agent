@@ -14,13 +14,11 @@ from dotenv import load_dotenv
 
 from langchain_groq import ChatGroq
 from langchain_core.tools import tool
-from langchain_core.messages import SystemMessage
 
 from langgraph.prebuilt import create_react_agent
 from langgraph.checkpoint.memory import InMemorySaver
 
 from tools.retriever import retrieve_documents
-
 
 # --------------------------------------------------
 # 1. Configuration
@@ -31,27 +29,22 @@ load_dotenv()
 
 memory = InMemorySaver()
 
-system_prompt = Path(
-    "./system prompt/system_prompt.txt"
-).read_text(encoding="utf-8")
+system_prompt = Path("./system prompt/system_prompt.txt").read_text(encoding="utf-8")
 
 llm = ChatGroq(
-    model="openai/gpt-oss-120b",
-    groq_api_key=os.getenv("GROQ_API_KEY"),
-    temperature=0
+    model="openai/gpt-oss-120b", groq_api_key=os.getenv("GROQ_API_KEY"), temperature=0
 )
 
 # Separate LLM for generating search queries
 query_llm = ChatGroq(
-    model="openai/gpt-oss-20b",
-    groq_api_key=os.getenv("GROQ_API_KEY"),
-    temperature=0
+    model="openai/gpt-oss-20b", groq_api_key=os.getenv("GROQ_API_KEY"), temperature=0
 )
 
 
 # --------------------------------------------------
 # 2. Generate multiple search queries
 # --------------------------------------------------
+
 
 def generate_search_queries(user_question: str) -> list[str]:
 
@@ -98,16 +91,14 @@ User question:
         # Handle models returning structured content
         if isinstance(content, list):
             content = "".join(
-                item.get("text", "")
-                if isinstance(item, dict)
-                else str(item)
+                item.get("text", "") if isinstance(item, dict) else str(item)
                 for item in content
             )
 
         content = str(content).strip()
 
         # Handle JSON inside markdown fences
-        if content.startswith("```"): #START READING FROM HERE...
+        if content.startswith("```"):  # START READING FROM HERE...
             content = content.replace("```json", "")
             content = content.replace("```", "").strip()
 
@@ -116,14 +107,7 @@ User question:
         if not isinstance(queries, list):
             raise ValueError("Expected a JSON array")
 
-        queries = [
-            q.strip()
-            for q in queries
-            if isinstance(q, str) and q.strip()
-        ]
-
-        # # Keep at most four queries
-        # queries = queries[:4]
+        queries = [q.strip() for q in queries if isinstance(q, str) and q.strip()]
 
         if not queries:
             return [user_question]
@@ -139,6 +123,7 @@ User question:
 # 3. Search database for each query concurrently
 # --------------------------------------------------
 
+
 def parallel_retrieval(queries: list[str]) -> list[dict]:
 
     all_documents = []
@@ -147,24 +132,16 @@ def parallel_retrieval(queries: list[str]) -> list[dict]:
 
         print(f"\nSearching: {query}")
 
-        documents = retrieve_documents(
-            query,
-            limit=7
-        )
+        documents = retrieve_documents(query, limit=15)
 
         return documents or []
 
-    with ThreadPoolExecutor(
-        max_workers=min(len(queries), 4)
-    ) as executor:
-
+    with ThreadPoolExecutor(max_workers=min(len(queries), 4)) as executor:
         futures = {
-            executor.submit(search_single_query, query): query
-            for query in queries
+            executor.submit(search_single_query, query): query for query in queries
         }
 
         for future in as_completed(futures):
-
             query = futures[future]
 
             try:
@@ -185,36 +162,37 @@ def parallel_retrieval(queries: list[str]) -> list[dict]:
 # --------------------------------------------------
 # 4. Merge and remove duplicate documents
 # --------------------------------------------------
-
 def merge_documents(documents: list[dict]) -> list[dict]:
 
     unique_documents = {}
 
     for doc in documents:
-
         doc_id = doc.get("doc_id")
 
         if not doc_id:
             continue
 
         if doc_id not in unique_documents:
+            doc["search_queries"] = [doc.get("search_query")]
 
             unique_documents[doc_id] = doc
 
         else:
+            existing = unique_documents[doc_id]
 
-            # Keep the occurrence with the higher
-            # reranking score, when available.
-            old_score = unique_documents[doc_id].get(
+            # Preserve all queries that retrieved this document
+            query = doc.get("search_query")
+
+            if query and query not in existing["search_queries"]:
+                existing["search_queries"].append(query)
+
+            # Keep the highest reranking score
+            if doc.get("rerank_score", float("-inf")) > existing.get(
                 "rerank_score", float("-inf")
-            )
-
-            new_score = doc.get(
-                "rerank_score", float("-inf")
-            )
-
-            if new_score > old_score:
-                unique_documents[doc_id] = doc
+            ):
+                existing["content"] = doc["content"]
+                existing["title"] = doc["title"]
+                existing["rerank_score"] = doc["rerank_score"]
 
     return list(unique_documents.values())
 
@@ -222,6 +200,7 @@ def merge_documents(documents: list[dict]) -> list[dict]:
 # --------------------------------------------------
 # 5. Main RAG retrieval tool
 # --------------------------------------------------
+
 
 @tool
 def search_bank_related_queries(question: str) -> str:
@@ -260,57 +239,31 @@ def search_bank_related_queries(question: str) -> str:
     # Remove duplicates
     documents = merge_documents(documents)
 
+    # Sort documents by reranking score
+    documents.sort(key=lambda doc: doc.get("rerank_score", float("-inf")), reverse=True)
+
     if not documents:
         return "No relevant information found in the banking knowledge base."
-
-    # Sort by reranking score if available
-    documents.sort(
-        key=lambda doc: doc.get(
-            "rerank_score", float("-inf")
-        ),
-        reverse=True
-    )
-
-    # Return structured context
 
     results = []
 
     for index, doc in enumerate(documents, 1):
-
-        results.append({
-            "document_number": index,
-            "document_id": doc.get("doc_id"),
-            "title": doc.get("title"),
-            "relevance_score": round(
-                doc.get("rerank_score", 0), 4
-            ),
-            "search_query": doc.get("search_query"),
-            "content": doc.get("content")
-        })
+        results.append(
+            {
+                "document_number": index,
+                "document_id": doc.get("doc_id"),
+                "title": doc.get("title"),
+                "relevance_score": round(doc.get("rerank_score", 0), 4),
+                "search_queries": doc.get("search_queries", []),
+                "content": doc.get("content"),
+            }
+        )
 
     return json.dumps(
-        {
-            "total_documents": len(results),
-            "documents": results
-        },
+        {"total_documents": len(results), "documents": results},
         indent=2,
-        ensure_ascii=False
+        ensure_ascii=False,
     )
-
-#     for doc in documents:
-
-#         results.append(
-#             f"""
-# Document ID: {doc.get('doc_id')}
-# Title: {doc.get('title')}
-# Relevance Score: {doc.get('rerank_score', 'N/A')}
-
-# Content:
-# {doc.get('content')}
-# """
-#         )
-
-#     return "\n\n".join(results)
 
 
 # --------------------------------------------------
@@ -318,36 +271,19 @@ def search_bank_related_queries(question: str) -> str:
 # --------------------------------------------------
 
 agent = create_react_agent(
-    llm,
-    tools=[search_bank_related_queries],
-    prompt=system_prompt,
-    checkpointer=memory
+    llm, tools=[search_bank_related_queries], prompt=system_prompt, checkpointer=memory
 )
-
 
 # --------------------------------------------------
 # 7. Chat function
 # --------------------------------------------------
 
-def chat(
-    user_message: str,
-    thread_id: str = "customer_1"
-) -> str:
 
-    config = {
-        "configurable": {
-            "thread_id": thread_id
-        }
-    }
+def chat(user_message: str, thread_id: str = "customer_1") -> str:
 
-    result = agent.invoke(
-        {
-            "messages": [
-                ("user", user_message)
-            ]
-        },
-        config=config
-    )
+    config = {"configurable": {"thread_id": thread_id}}
+
+    result = agent.invoke({"messages": [("user", user_message)]}, config=config)
 
     return result["messages"][-1].content
 

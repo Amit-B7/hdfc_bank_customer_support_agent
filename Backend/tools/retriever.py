@@ -3,7 +3,6 @@ import os
 from pathlib import Path
 from dotenv import load_dotenv
 
-import psycopg
 from psycopg_pool import ConnectionPool
 
 from pgvector import Vector
