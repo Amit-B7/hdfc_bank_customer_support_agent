@@ -1,23 +1,48 @@
-# Secrets
+# Secrets (Backend & Frontend)
 .env
 .env.*
 !.env.example
+**/.env
+**/.env.*
+!**/.env.example
 
-# Virtual environments
-.venv/
-venv/
+# Python virtual environments & caches
+Backend/.venv/
+Backend/venv/
+Backend/ENV/
+**/__pycache__/
+**/*.py[cod]
+**/*$py.class
+**/*.egg-info/
+**/.pytest_cache/
+**/.ruff_cache/
 
-# Python cache
-__pycache__/
-*.py[cod]
-*$py.class
+# Local vector store / notes
+Backend/qdrant_storage/
+Backend/roadmap/
 
-# Generated local Qdrant vector store (rebuild via tools/ingest.py)
-qdrant_storage/
+# Frontend dependencies, builds & logs
+frontend/node_modules/
+frontend/dist/
+frontend/dist-ssr/
+frontend/*.local
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
 
-# Optional: personal notes & IDE/OS files
-# roadmap/
-.vscode/
+# Editor & OS files
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.DS_Store
 Thumbs.db
-
-roadmap/
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+/**/memory
