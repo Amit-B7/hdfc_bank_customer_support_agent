@@ -39,7 +39,7 @@ def chat_endpoint(
     user=Depends(get_current_user)
 ):
     try:
-        masked_input = anonymize_pii(request.message)                              ) 
+        masked_input = anonymize_pii(request.message)
         response = chat(
             user_message=masked_input,
             thread_id=str(user.id)
