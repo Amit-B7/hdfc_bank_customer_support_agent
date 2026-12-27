@@ -170,7 +170,7 @@ def retrieve_documents(question: str, limit: int = 3):
         reverse=True
     )
     
-    return reranked_docs
+    return reranked_docs[:5]
 
 
 # --------------------------------------------------

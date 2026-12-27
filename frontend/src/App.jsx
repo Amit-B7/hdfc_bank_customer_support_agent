@@ -1,5 +1,5 @@
-
 import { useEffect, useRef, useState } from 'react'
+import ReactMarkdown from 'react-markdown'
 import { supabase } from './lib/supabase'
 
 function App() {
@@ -23,16 +23,14 @@ function App() {
     getSession()
 
     const { data: { subscription } } =
-      supabase.auth.onAuthStateChange(
-        (event, session) => {
-          setUser(session?.user ?? null)
-        }
-      )
+      supabase.auth.onAuthStateChange((event, session) => {
+        setUser(session?.user ?? null)
+      })
 
     return () => subscription.unsubscribe()
   }, [])
 
-  // Auto-scroll to latest message
+  // Auto-scroll
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({
       behavior: 'smooth'
@@ -58,21 +56,32 @@ function App() {
     setApiError(null)
   }
 
-  // Send message to Nivara
+  // Send message
   const sendMessage = async () => {
     const userMessage = message.trim()
 
     if (!userMessage || isLoading) return
 
+    // Show the message immediately and clear the box
+    const userEntry = { role: 'user', content: userMessage }
+    setMessages(prev => [...prev, userEntry])
+    setMessage('')
     setApiError(null)
     setIsLoading(true)
+
+    // If the request fails, remove the bubble and give the text back
+    const undoSend = (errorText) => {
+      setMessages(prev => prev.filter(m => m !== userEntry))
+      setMessage(current => current || userMessage)
+      setApiError(errorText)
+    }
 
     try {
       const { data: { session } } =
         await supabase.auth.getSession()
 
       if (!session) {
-        setApiError('Please login first.')
+        undoSend('Please login first.')
         return
       }
 
@@ -92,13 +101,12 @@ function App() {
 
       if (response.status === 401) {
         await supabase.auth.signOut()
-        setApiError('Session expired. Please login again.')
+        undoSend('Session expired. Please login again.')
         return
       }
 
       if (!response.ok) {
-        const errorData = await response.json()
-
+        const errorData = await response.json().catch(() => ({}))
         throw new Error(
           errorData.detail || `HTTP Error: ${response.status}`
         )
@@ -106,17 +114,13 @@ function App() {
 
       const data = await response.json()
 
-      // Add both messages to the frontend conversation
       setMessages(prev => [
         ...prev,
-        { role: 'user', content: userMessage },
         { role: 'assistant', content: data.response }
       ])
 
-      setMessage('')
-
     } catch (error) {
-      setApiError(
+      undoSend(
         error.message || 'Something went wrong. Please try again.'
       )
     } finally {
@@ -124,7 +128,7 @@ function App() {
     }
   }
 
-  // Handle Enter key
+  // Enter to send
   const handleKeyDown = (e) => {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault()
@@ -137,9 +141,11 @@ function App() {
 
       {/* Header */}
       <header className="header">
+
         <div className="brand">
           <div className="brand-icon">N</div>
-          <div>
+
+          <div className="brand-info">
             <h2>Nivara</h2>
             <span>AI Banking Assistant</span>
           </div>
@@ -147,22 +153,33 @@ function App() {
 
         {user && (
           <div className="user-section">
-            <span>{user.email}</span>
+            <div className="user-email">
+              <span className="status-dot"></span>
+              {user.email}
+            </div>
+
             <button className="logout-btn" onClick={signOut}>
-              Logout
+              <span>Logout</span>
             </button>
           </div>
         )}
+
       </header>
 
-      {/* Main Chat */}
+      {/* Main */}
       <main className="chat-container">
 
         {!user ? (
+
           <div className="login-screen">
+
             <div className="welcome-icon">N</div>
+
             <h1>Welcome to Nivara</h1>
-            <p>Your intelligent banking assistant.</p>
+
+            <p>
+              Your intelligent banking assistant.
+            </p>
 
             <button
               className="google-btn"
@@ -174,215 +191,362 @@ function App() {
             {apiError && (
               <p className="error">{apiError}</p>
             )}
+
           </div>
+
         ) : (
+
           <>
+
+            {/* Messages */}
             <div className="messages-area">
 
               {messages.length === 0 && (
+
                 <div className="empty-state">
+
                   <div className="welcome-icon">N</div>
+
                   <h1>How can I help you today?</h1>
+
                   <p>
-                    Ask me anything about your banking services.
+                    Your banking, simplified.
+                    Ask Nivara anything about your banking services.
                   </p>
+
+                  <div className="suggestion-text">
+                    Secure · Intelligent · Always here
+                  </div>
+
                 </div>
+
               )}
 
               {messages.map((msg, index) => (
+
                 <div
                   key={index}
                   className={`message-row ${msg.role}`}
                 >
+
                   {msg.role === 'assistant' && (
                     <div className="avatar">N</div>
                   )}
 
                   <div className="message-bubble">
-                    {msg.content}
+                    {msg.role === 'assistant'
+                      ? <ReactMarkdown>{msg.content}</ReactMarkdown>
+                      : msg.content}
                   </div>
+
                 </div>
+
               ))}
 
               {isLoading && (
+
                 <div className="message-row assistant">
+
                   <div className="avatar">N</div>
+
                   <div className="message-bubble typing">
-                    Nivara is thinking...
+                    <span className="typing-dot"></span>
+                    <span className="typing-dot"></span>
+                    <span className="typing-dot"></span>
+                    <span className="thinking-text">
+                      Nivara is thinking...
+                    </span>
                   </div>
+
                 </div>
+
               )}
 
               <div ref={messagesEndRef} />
 
             </div>
 
+            {/* Error */}
             {apiError && (
               <div className="error">
                 {apiError}
               </div>
             )}
 
-            {/* Message Input */}
+            {/* Input */}
             <div className="input-container">
+
               <div className="input-box">
+
                 <textarea
                   value={message}
                   onChange={(e) => setMessage(e.target.value)}
                   onKeyDown={handleKeyDown}
                   placeholder="Message Nivara..."
                   rows={1}
-                  disabled={isLoading}
                 />
 
                 <button
                   className="send-btn"
                   onClick={sendMessage}
                   disabled={isLoading || !message.trim()}
+                  aria-label="Send message"
                 >
                   ↑
                 </button>
+
               </div>
 
               <p className="input-footer">
                 Nivara can make mistakes. Verify important banking information.
               </p>
+
             </div>
+
           </>
+
         )}
 
       </main>
 
-      {/* Styling */}
+      {/* Styles */}
       <style>{`
+
+        /* Global reset */
         * {
           box-sizing: border-box;
         }
 
-        body {
+        html,
+        body,
+        #root {
+          width: 100%;
+          height: 100%;
           margin: 0;
-          font-family: Inter, Arial, sans-serif;
-          background: #ffffff;
-          color: #202123;
+          padding: 0;
+          border: none;
+          background: #080b0a;
+          overflow: hidden;
         }
 
+        /* Override the default Vite styles */
+        #root {
+          max-width: none;
+          display: block;
+          text-align: left;
+        }
+
+        body {
+          font-family: Inter, Arial, sans-serif;
+          color: #f1f5f3;
+        }
+
+        button,
+        textarea {
+          font-family: inherit;
+        }
+
+        /* Main application */
         .app {
-          height: 100vh;
+          width: 100%;
+          height: 100dvh;
           display: flex;
           flex-direction: column;
+          background:
+            radial-gradient(
+              ellipse at 50% 35%,
+              rgba(20, 75, 55, 0.12),
+              transparent 55%
+            ),
+            #080b0a;
+          color: #f1f5f3;
+          overflow: hidden;
         }
 
+        /* Header */
         .header {
-          height: 70px;
-          padding: 0 28px;
-          border-bottom: 1px solid #e5e7eb;
+          width: 100%;
+          min-height: 76px;
+          padding: 0 5%;
+          border-bottom: 1px solid rgba(255,255,255,0.07);
           display: flex;
           align-items: center;
           justify-content: space-between;
+          background: rgba(10, 15, 13, 0.85);
+          backdrop-filter: blur(15px);
         }
 
         .brand {
           display: flex;
           align-items: center;
-          gap: 12px;
+          gap: 13px;
         }
 
         .brand-icon,
         .welcome-icon,
         .avatar {
-          background: #174c3c;
+          background: linear-gradient(135deg, #17634a, #103d30);
           color: white;
           display: flex;
           align-items: center;
           justify-content: center;
-          font-weight: bold;
+          font-weight: 700;
         }
 
         .brand-icon {
-          width: 38px;
-          height: 38px;
-          border-radius: 12px;
+          width: 43px;
+          height: 43px;
+          border-radius: 13px;
+          font-size: 20px;
+          box-shadow: 0 4px 18px rgba(23, 99, 74, 0.25);
         }
 
-        .brand h2 {
-          font-size: 18px;
+        .brand-info h2 {
+          font-size: 19px;
           margin: 0;
+          letter-spacing: -0.5px;
+          color: #f5f7f6;
         }
 
-        .brand span {
+        .brand-info span {
           font-size: 12px;
-          color: #777;
+          color: #89958f;
+          display: block;
+          margin-top: 3px;
         }
 
+        /* User section */
         .user-section {
           display: flex;
           align-items: center;
-          gap: 18px;
+          gap: 20px;
+        }
+
+        .user-email {
+          display: flex;
+          align-items: center;
+          gap: 9px;
+          color: #aebbb4;
           font-size: 13px;
-          color: #666;
+        }
+
+        .status-dot {
+          width: 7px;
+          height: 7px;
+          border-radius: 50%;
+          background: #36c58b;
+          box-shadow: 0 0 10px rgba(54,197,139,0.6);
         }
 
         .logout-btn {
-          background: white;
-          border: 1px solid #ddd;
-          padding: 8px 14px;
-          border-radius: 8px;
+          padding: 9px 17px;
+          border-radius: 9px;
+          background: #151e1a;
+          border: 1px solid #293a31;
+          color: #cbd5ce;
+          font-size: 13px;
           cursor: pointer;
+          transition: 0.2s;
         }
 
+        .logout-btn:hover {
+          background: #20342a;
+          border-color: #397457;
+          color: white;
+        }
+
+        /* Chat container */
         .chat-container {
           flex: 1;
           min-height: 0;
+          width: 100%;
           display: flex;
           flex-direction: column;
-          max-width: 900px;
-          width: 100%;
-          margin: auto;
-          padding: 0 24px;
+          padding: 0 5%;
         }
 
+        /* Messages */
         .messages-area {
           flex: 1;
           min-height: 0;
           overflow-y: auto;
-          padding: 30px 0;
+          padding: 35px 8px 35px 0;
+          scrollbar-width: thin;
+          scrollbar-color: #293a31 transparent;
         }
 
+        .messages-area::-webkit-scrollbar {
+          width: 6px;
+        }
+
+        .messages-area::-webkit-scrollbar-thumb {
+          background: #293a31;
+          border-radius: 10px;
+        }
+
+        /* Empty state */
         .empty-state {
           height: 100%;
-          min-height: 300px;
+          min-height: 350px;
           display: flex;
           flex-direction: column;
           align-items: center;
           justify-content: center;
           text-align: center;
+          padding: 20px;
         }
 
         .welcome-icon {
-          width: 55px;
-          height: 55px;
-          border-radius: 18px;
-          font-size: 24px;
-          margin-bottom: 16px;
+          width: 68px;
+          height: 68px;
+          border-radius: 22px;
+          font-size: 29px;
+          margin-bottom: 24px;
+          box-shadow: 0 0 45px rgba(23, 99, 74, 0.2);
         }
 
         .empty-state h1,
         .login-screen h1 {
-          font-size: 25px;
+          font-size: 27px;
           font-weight: 600;
+          letter-spacing: -0.8px;
+          color: #f0f5f2;
+          margin: 0 0 12px;
         }
 
         .empty-state p,
         .login-screen p {
-          color: #777;
+          color: #89958f;
           font-size: 14px;
+          line-height: 1.7;
+          max-width: 420px;
         }
 
+        .suggestion-text {
+          margin-top: 24px;
+          color: #557866;
+          font-size: 12px;
+          letter-spacing: 1px;
+        }
+
+        /* Message rows */
         .message-row {
           display: flex;
           align-items: flex-start;
-          gap: 12px;
-          margin-bottom: 26px;
+          gap: 13px;
+          margin-bottom: 27px;
+          animation: appear 0.25s ease;
+        }
+
+        @keyframes appear {
+          from {
+            opacity: 0;
+            transform: translateY(8px);
+          }
+          to {
+            opacity: 1;
+            transform: translateY(0);
+          }
         }
 
         .message-row.user {
@@ -394,134 +558,239 @@ function App() {
         }
 
         .avatar {
-          min-width: 32px;
-          height: 32px;
-          border-radius: 11px;
+          min-width: 35px;
+          height: 35px;
+          border-radius: 12px;
+          font-size: 14px;
         }
 
         .message-bubble {
-          max-width: 75%;
-          padding: 13px 17px;
-          border-radius: 16px;
-          font-size: 15px;
-          line-height: 1.7;
+          max-width: 78%;
+          padding: 14px 18px;
+          border-radius: 15px;
+          font-size: 14px;
+          line-height: 1.8;
           white-space: pre-wrap;
           overflow-wrap: anywhere;
         }
 
         .user .message-bubble {
-          background: #f0f0f0;
-          border-radius: 16px 16px 3px 16px;
+          background: #174c3c;
+          color: #f3f8f5;
+          border: 1px solid #24664c;
+          border-radius: 15px 15px 4px 15px;
         }
 
         .assistant .message-bubble {
-          background: #ffffff;
-          border: 1px solid #eeeeee;
-          border-radius: 3px 16px 16px 16px;
+          background: #121a16;
+          border: 1px solid #24352b;
+          color: #dce5df;
+          border-radius: 4px 15px 15px 15px;
         }
 
+        /* Markdown inside replies */
+        .assistant .message-bubble {
+          white-space: normal;
+        }
+
+        .message-bubble p,
+        .message-bubble ul,
+        .message-bubble ol {
+          margin: 0 0 10px;
+        }
+
+        .message-bubble > :last-child {
+          margin-bottom: 0;
+        }
+
+        /* Typing indicator */
         .typing {
-          color: #888;
-          font-style: italic;
+          display: flex;
+          align-items: center;
+          gap: 5px;
+          color: #8d9c92;
         }
 
+        .typing-dot {
+          width: 6px;
+          height: 6px;
+          border-radius: 50%;
+          background: #48a77b;
+          animation: blink 1.2s infinite;
+        }
+
+        .typing-dot:nth-child(2) {
+          animation-delay: 0.2s;
+        }
+
+        .typing-dot:nth-child(3) {
+          animation-delay: 0.4s;
+        }
+
+        .thinking-text {
+          margin-left: 7px;
+          font-size: 13px;
+        }
+
+        @keyframes blink {
+          0%, 80%, 100% {
+            opacity: 0.3;
+          }
+          40% {
+            opacity: 1;
+          }
+        }
+
+        /* Input section */
         .input-container {
-          padding: 15px 0 20px;
+          padding: 15px 0 23px;
+          width: 100%;
         }
 
         .input-box {
           display: flex;
           align-items: flex-end;
-          gap: 10px;
-          padding: 12px 14px;
-          border: 1px solid #ddd;
-          border-radius: 18px;
-          box-shadow: 0 2px 8px rgba(0,0,0,0.04);
+          gap: 12px;
+          padding: 13px 14px 13px 19px;
+          background: #111815;
+          border: 1px solid #293a31;
+          border-radius: 17px;
+          box-shadow: 0 8px 30px rgba(0,0,0,0.2);
+          transition: border 0.2s, box-shadow 0.2s;
+        }
+
+        .input-box:focus-within {
+          border-color: #357456;
+          box-shadow: 0 0 0 3px rgba(53,116,86,0.12);
         }
 
         .input-box textarea {
           flex: 1;
+          min-width: 0;
           border: none;
           outline: none;
           resize: none;
-          font-family: inherit;
           font-size: 15px;
-          line-height: 1.5;
+          line-height: 1.6;
           max-height: 150px;
           background: transparent;
-          color: #000000;
+          color: #f1f5f3;
+          caret-color: #45bd88;
+        }
+
+        .input-box textarea::placeholder {
+          color: #77857d;
         }
 
         .send-btn {
-          width: 36px;
-          height: 36px;
+          width: 39px;
+          height: 39px;
+          min-width: 39px;
           border: none;
-          border-radius: 50%;
-          background: #174c3c;
+          border-radius: 12px;
+          background: #1b684b;
           color: white;
-          font-size: 23px;
+          font-size: 24px;
+          display: flex;
+          align-items: center;
+          justify-content: center;
           cursor: pointer;
+          transition: 0.2s;
+        }
+
+        .send-btn:hover:not(:disabled) {
+          background: #25885f;
+          transform: translateY(-2px);
         }
 
         .send-btn:disabled {
-          background: #aaa;
+          background: #29342e;
+          color: #78847c;
           cursor: not-allowed;
         }
 
         .input-footer {
           text-align: center;
           font-size: 11px;
-          color: #999;
-          margin-top: 12px;
+          color: #68756d;
+          margin-top: 14px;
         }
 
+        /* Errors */
         .error {
-          color: #dc2626;
+          color: #ff7777;
           font-size: 13px;
           padding: 10px;
           text-align: center;
         }
 
+        /* Login */
         .login-screen {
           flex: 1;
           display: flex;
           flex-direction: column;
           align-items: center;
           justify-content: center;
+          text-align: center;
         }
 
         .google-btn {
-          margin-top: 20px;
-          padding: 13px 24px;
-          background: #174c3c;
+          margin-top: 22px;
+          padding: 14px 25px;
+          background: #176044;
           color: white;
-          border: none;
-          border-radius: 10px;
+          border: 1px solid #267654;
+          border-radius: 11px;
           font-size: 14px;
+          font-weight: 500;
           cursor: pointer;
+          transition: 0.2s;
         }
 
+        .google-btn:hover {
+          background: #207b56;
+          transform: translateY(-2px);
+        }
+
+        /* Mobile responsive */
         @media (max-width: 600px) {
+
           .header {
-            padding: 0 15px;
+            min-height: 68px;
+            padding: 0 16px;
           }
 
-          .user-section span {
+          .brand-icon {
+            width: 38px;
+            height: 38px;
+          }
+
+          .user-email {
             display: none;
           }
 
           .chat-container {
-            padding: 0 14px;
+            padding: 0 15px;
           }
 
           .message-bubble {
             max-width: 88%;
+            font-size: 14px;
           }
 
           .empty-state h1 {
-            font-size: 21px;
+            font-size: 23px;
+          }
+
+          .input-container {
+            padding-bottom: 15px;
+          }
+
+          .input-footer {
+            font-size: 10px;
           }
         }
+
       `}</style>
 
     </div>
