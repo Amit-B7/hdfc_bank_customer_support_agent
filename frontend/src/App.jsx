@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import ReactMarkdown from 'react-markdown'
 import { supabase } from './lib/supabase'
 
@@ -10,6 +10,42 @@ function App() {
   const [isLoading, setIsLoading] = useState(false)
 
   const messagesEndRef = useRef(null)
+  const textareaRef = useRef(null)
+
+  // Grow the input box with its content (CSS max-height caps it)
+  useLayoutEffect(() => {
+    const box = textareaRef.current
+    if (!box) return
+
+    box.style.height = 'auto'
+    box.style.height = `${box.scrollHeight}px`
+    box.style.overflowY =
+      box.scrollHeight > box.clientHeight ? 'auto' : 'hidden'
+  }, [message, user])
+
+  // Type anywhere: move focus to the input box
+  useEffect(() => {
+    if (!user) return
+
+    textareaRef.current?.focus()
+
+    const focusInput = (e) => {
+      // Leave other fields alone
+      if (e.target.closest?.('input, textarea, select, [contenteditable="true"]')) return
+      // Space should still press a focused button or link
+      if (e.key === ' ' && e.target.closest?.('button, a')) return
+
+      const isPaste =
+        (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'v'
+      const isTyping =
+        e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey
+
+      if (isPaste || isTyping) textareaRef.current?.focus()
+    }
+
+    window.addEventListener('keydown', focusInput)
+    return () => window.removeEventListener('keydown', focusInput)
+  }, [user?.id])
 
   // Authentication session
   useEffect(() => {
@@ -279,6 +315,7 @@ function App() {
               <div className="input-box">
 
                 <textarea
+                  ref={textareaRef}
                   value={message}
                   onChange={(e) => setMessage(e.target.value)}
                   onKeyDown={handleKeyDown}
@@ -672,7 +709,7 @@ function App() {
           resize: none;
           font-size: 15px;
           line-height: 1.6;
-          max-height: 150px;
+          max-height: 200px;
           background: transparent;
           color: #f1f5f3;
           caret-color: #45bd88;
