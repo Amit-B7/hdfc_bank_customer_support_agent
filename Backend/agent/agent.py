@@ -59,6 +59,9 @@ Generate one search query for each independent intent.
 
 Rules:
 1. Preserve the original meaning.
+   Always write the queries in clear English, even if
+   the user writes in Hindi or Hinglish. Keep words like
+   debit or credit and product names, and mention HDFC Bank.
 2. Make queries specific and suitable for vector search.
 3. Include relevant product names and banking terms.
 4. Do not generate duplicate queries.
@@ -167,18 +170,19 @@ def merge_documents(documents: list[dict]) -> list[dict]:
     unique_documents = {}
 
     for doc in documents:
-        doc_id = doc.get("doc_id")
+        # One document has many chunks, so de-duplicate by chunk
+        chunk_id = doc.get("chunk_id")
 
-        if not doc_id:
+        if not chunk_id:
             continue
 
-        if doc_id not in unique_documents:
+        if chunk_id not in unique_documents:
             doc["search_queries"] = [doc.get("search_query")]
 
-            unique_documents[doc_id] = doc
+            unique_documents[chunk_id] = doc
 
         else:
-            existing = unique_documents[doc_id]
+            existing = unique_documents[chunk_id]
 
             # Preserve all queries that retrieved this document
             query = doc.get("search_query")
@@ -214,7 +218,8 @@ def search_bank_related_queries(question: str) -> str:
     personal introductions, casual conversation AND banking
     questions.
 
-    Pass the complete original customer message.
+    Pass the complete original customer message. For a
+    follow-up, also add the product named in earlier turns.
 
     Supports multiple independent banking intents:
     accounts, cards, payments, fees, loans, policies,
