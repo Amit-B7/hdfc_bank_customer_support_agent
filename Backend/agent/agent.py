@@ -218,8 +218,11 @@ def search_bank_related_queries(question: str) -> str:
     personal introductions, casual conversation AND banking
     questions.
 
-    Pass the complete original customer message. For a
-    follow-up, also add the product named in earlier turns.
+    Pass a standalone question that someone new to the chat
+    would understand. Replace words like "that", "it" or
+    "this" with what they refer to in the conversation,
+    including the product and the action. Keep every question
+    the customer asked and add nothing else.
 
     Supports multiple independent banking intents:
     accounts, cards, payments, fees, loans, policies,
@@ -229,6 +232,8 @@ def search_bank_related_queries(question: str) -> str:
     performs parallel retrieval, reranks results,
     and merges duplicate documents.
     """
+
+    print(f"\nTOOL INPUT: {question}")
 
     # Generate independent queries
     queries = generate_search_queries(question)
