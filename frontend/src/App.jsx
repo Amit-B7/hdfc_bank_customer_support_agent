@@ -69,7 +69,7 @@ function App() {
   // Auto-scroll
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({
-      behavior: 'smooth'
+      behavior: isLoading ? 'auto' : 'smooth'
     })
   }, [messages, isLoading])
 
@@ -105,9 +105,14 @@ function App() {
     setApiError(null)
     setIsLoading(true)
 
-    // If the request fails, remove the bubble and give the text back
+    // The reply bubble is added when the first token arrives
+    const assistantId = crypto.randomUUID()
+
+    // If the request fails, remove the bubbles and give the text back
     const undoSend = (errorText) => {
-      setMessages(prev => prev.filter(m => m !== userEntry))
+      setMessages(prev =>
+        prev.filter(m => m !== userEntry && m.id !== assistantId)
+      )
       setMessage(current => current || userMessage)
       setApiError(errorText)
     }
@@ -122,7 +127,7 @@ function App() {
       }
 
       const response = await fetch(
-        'http://127.0.0.1:8000/chat',
+        'http://127.0.0.1:8000/chat/stream',
         {
           method: 'POST',
           headers: {
@@ -148,12 +153,54 @@ function App() {
         )
       }
 
-      const data = await response.json()
+      const reader = response.body.getReader()
+      const decoder = new TextDecoder()
+      let buffer = ''
+      let answer = ''
+      let finished = false
 
-      setMessages(prev => [
-        ...prev,
-        { role: 'assistant', content: data.response }
-      ])
+      const showAnswer = () => {
+        const content = answer
+
+        setMessages(prev => {
+          // The chat was cleared (logout) while streaming
+          if (!prev.includes(userEntry)) return prev
+
+          return [
+            ...prev.filter(m => m.id !== assistantId),
+            { id: assistantId, role: 'assistant', content }
+          ]
+        })
+      }
+
+      while (true) {
+        const { done, value } = await reader.read()
+        if (done) break
+
+        buffer += decoder.decode(value, { stream: true })
+
+        // A network chunk can end mid-line, so keep the last piece
+        const lines = buffer.split('\n')
+        buffer = lines.pop()
+
+        for (const line of lines) {
+          if (!line) continue
+
+          const event = JSON.parse(line)
+
+          if (event.error) throw new Error(event.error)
+          if (event.done) finished = true
+
+          if (event.token) {
+            answer += event.token
+            showAnswer()
+          }
+        }
+      }
+
+      if (!finished) {
+        throw new Error('The reply was cut off. Please try again.')
+      }
 
     } catch (error) {
       undoSend(
@@ -279,7 +326,7 @@ function App() {
 
               ))}
 
-              {isLoading && (
+              {isLoading && messages[messages.length - 1]?.role !== 'assistant' && (
 
                 <div className="message-row assistant">
 

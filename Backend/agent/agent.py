@@ -8,12 +8,14 @@ import json
 import warnings
 
 from pathlib import Path
+from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from dotenv import load_dotenv
 
 from langchain_groq import ChatGroq
 from langchain_core.tools import tool
+from langchain_core.messages import AIMessageChunk
 
 from langgraph.prebuilt import create_react_agent
 from langgraph.checkpoint.memory import InMemorySaver
@@ -296,6 +298,39 @@ def chat(user_message: str, thread_id: str = "customer_1") -> str:
     result = agent.invoke({"messages": [("user", user_message)]}, config=config)
 
     return result["messages"][-1].content
+
+
+def stream_chat(user_message: str, thread_id: str = "customer_1") -> Iterator[str]:
+    """Yield the agent's reply piece by piece as the model writes it."""
+
+    config = {"configurable": {"thread_id": thread_id}}
+
+    last_message_id = None
+
+    for chunk, metadata in agent.stream(
+        {"messages": [("user", user_message)]},
+        config=config,
+        stream_mode="messages",
+    ):
+        # Only the main agent's words. This skips the tool results and the
+        # search-query LLM, which runs inside the "tools" node.
+        if metadata.get("langgraph_node") != "agent":
+            continue
+
+        if not isinstance(chunk, AIMessageChunk):
+            continue
+
+        # Tool-call chunks have empty content
+        if not isinstance(chunk.content, str) or not chunk.content:
+            continue
+
+        # Keep text from separate model turns apart
+        if last_message_id and chunk.id != last_message_id:
+            yield "\n\n"
+
+        last_message_id = chunk.id
+
+        yield chunk.content
 
 
 # --------------------------------------------------
