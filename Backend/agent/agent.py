@@ -24,6 +24,9 @@ from langgraph.checkpoint.memory import InMemorySaver
 
 from tools.retriever import retrieve_documents
 
+import uuid
+from groq import APIError
+
 # --------------------------------------------------
 # 1. Configuration
 # --------------------------------------------------
@@ -271,31 +274,37 @@ def stream_chat(user_message: str, thread_id: str = "customer_1") -> Iterator[st
 
     config = {"configurable": {"thread_id": thread_id}}
 
-    last_message_id = None
+    # Same id on every attempt, so a retry doesn't save the message twice
+    message = HumanMessage(content=user_message, id=str(uuid.uuid4()))
 
-    for chunk, metadata in agent.stream(
-        {"messages": [("user", user_message)]},
-        config=config,
-        stream_mode="messages",
-    ):
-        # Only the main agent's words. This skips the tool results.
-        if metadata.get("langgraph_node") != "agent":
-            continue
+    for attempt in range(1, 4):
+        last_message_id = None
 
-        if not isinstance(chunk, AIMessageChunk):
-            continue
+        try:
+            for chunk, metadata in agent.stream(
+                {"messages": [message]}, config=config, stream_mode="messages"
+            ):
+                if metadata.get("langgraph_node") != "agent":
+                    continue
+                if not isinstance(chunk, AIMessageChunk):
+                    continue
+                if not isinstance(chunk.content, str) or not chunk.content:
+                    continue
 
-        # Tool-call chunks have empty content
-        if not isinstance(chunk.content, str) or not chunk.content:
-            continue
+                if last_message_id and chunk.id != last_message_id:
+                    yield "\n\n"
 
-        # Keep text from separate model turns apart
-        if last_message_id and chunk.id != last_message_id:
-            yield "\n\n"
+                last_message_id = chunk.id
+                yield chunk.content
 
-        last_message_id = chunk.id
+            return
 
-        yield chunk.content
+        except APIError as e:
+            # Don't retry other errors, or a reply the user has partly seen
+            if "tool call" not in str(e).lower() or last_message_id or attempt == 3:
+                raise
+
+            logging.warning("Bad tool call from model, retrying (attempt %s)", attempt)
 
 
 # --------------------------------------------------

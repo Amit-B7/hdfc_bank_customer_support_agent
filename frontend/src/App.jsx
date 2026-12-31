@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import ReactMarkdown from 'react-markdown'
+import remarkGfm from 'remark-gfm'
 import { supabase } from './lib/supabase'
 
 function App() {
@@ -318,7 +319,9 @@ function App() {
 
                   <div className="message-bubble">
                     {msg.role === 'assistant'
-                      ? <ReactMarkdown>{msg.content}</ReactMarkdown>
+                      ? <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                          {msg.content.replace(/<br\s*\/?>/gi, ' ')}
+                        </ReactMarkdown>
                       : msg.content}
                   </div>
 
@@ -685,6 +688,22 @@ function App() {
 
         .message-bubble > :last-child {
           margin-bottom: 0;
+        }
+
+        /* Tables inside replies */
+        .message-bubble table {
+          display: block;
+          overflow-x: auto;
+          border-collapse: collapse;
+          margin: 0 0 10px;
+        }
+
+        .message-bubble th,
+        .message-bubble td {
+          border: 1px solid #24352b;
+          padding: 8px 10px;
+          text-align: left;
+          vertical-align: top;
         }
 
         /* Typing indicator */
