@@ -9,7 +9,7 @@ from auth.dependencies import get_current_user
 from pydantic import BaseModel, Field
 from security.pii_detector import anonymize_pii
 
-app = FastAPI(title="Nivara API")
+app = FastAPI(title="HDFC Assistant API")
 
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=2000)
@@ -26,7 +26,7 @@ app.add_middleware(
 
 @app.get("/")
 def home():
-    return {"message": "Nivara API is running"}
+    return {"message": "HDFC Assistant API is running"}
 
 
 @app.get("/protected")

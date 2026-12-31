@@ -227,10 +227,10 @@ function App() {
       <header className="header">
 
         <div className="brand">
-          <div className="brand-icon">N</div>
+          <div className="brand-icon">H</div>
 
           <div className="brand-info">
-            <h2>Nivara</h2>
+            <h2>HDFC</h2>
             <span>AI Banking Assistant</span>
           </div>
         </div>
@@ -257,9 +257,9 @@ function App() {
 
           <div className="login-screen">
 
-            <div className="welcome-icon">N</div>
+            <div className="welcome-icon">H</div>
 
-            <h1>Welcome to Nivara</h1>
+            <h1>Welcome to HDFC</h1>
 
             <p>
               Your intelligent banking assistant.
@@ -289,13 +289,13 @@ function App() {
 
                 <div className="empty-state">
 
-                  <div className="welcome-icon">N</div>
+                  <div className="welcome-icon">H</div>
 
                   <h1>How can I help you today?</h1>
 
                   <p>
                     Your banking, simplified.
-                    Ask Nivara anything about your banking services.
+                    Ask HDFC Assistant anything about your banking services.
                   </p>
 
                   <div className="suggestion-text">
@@ -314,7 +314,7 @@ function App() {
                 >
 
                   {msg.role === 'assistant' && (
-                    <div className="avatar">N</div>
+                    <div className="avatar">H</div>
                   )}
 
                   <div className="message-bubble">
@@ -333,14 +333,14 @@ function App() {
 
                 <div className="message-row assistant">
 
-                  <div className="avatar">N</div>
+                  <div className="avatar">H</div>
 
                   <div className="message-bubble typing">
                     <span className="typing-dot"></span>
                     <span className="typing-dot"></span>
                     <span className="typing-dot"></span>
                     <span className="thinking-text">
-                      Nivara is thinking...
+                      HDFC Assistant is thinking...
                     </span>
                   </div>
 
@@ -369,7 +369,7 @@ function App() {
                   value={message}
                   onChange={(e) => setMessage(e.target.value)}
                   onKeyDown={handleKeyDown}
-                  placeholder="Message Nivara..."
+                  placeholder="Message HDFC Assistant..."
                   rows={1}
                 />
 
@@ -385,7 +385,7 @@ function App() {
               </div>
 
               <p className="input-footer">
-                Nivara can make mistakes. Verify important banking information.
+                Demo only, not an official HDFC Bank product. Verify important banking information.
               </p>
 
             </div>
