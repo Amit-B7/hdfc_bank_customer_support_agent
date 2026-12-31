@@ -5,6 +5,8 @@ Customer support agent with multi-query parallel RAG retrieval.
 
 import os
 import json
+import logging
+import re
 import warnings
 
 from pathlib import Path
@@ -15,7 +17,7 @@ from dotenv import load_dotenv
 
 from langchain_groq import ChatGroq
 from langchain_core.tools import tool
-from langchain_core.messages import AIMessageChunk
+from langchain_core.messages import AIMessageChunk, HumanMessage, ToolMessage
 
 from langgraph.prebuilt import create_react_agent
 from langgraph.checkpoint.memory import InMemorySaver
@@ -27,6 +29,10 @@ from tools.retriever import retrieve_documents
 # --------------------------------------------------
 
 warnings.filterwarnings("ignore")
+
+# Print Groq's retry messages, so rate-limit waits show in the terminal
+logging.basicConfig(level=logging.WARNING)
+logging.getLogger("groq").setLevel(logging.INFO)
 load_dotenv()
 
 memory = InMemorySaver()
@@ -34,7 +40,8 @@ memory = InMemorySaver()
 system_prompt = Path("./system prompt/system_prompt.txt").read_text(encoding="utf-8")
 
 llm = ChatGroq(
-    model="openai/gpt-oss-120b", groq_api_key=os.getenv("GROQ_API_KEY"), temperature=0
+    model="openai/gpt-oss-120b", groq_api_key=os.getenv("GROQ_API_KEY"), temperature=0,
+    max_retries=6,  # wait out rate limits instead of failing the reply
 )
 
 # --------------------------------------------------
@@ -132,6 +139,10 @@ def merge_documents(documents: list[dict]) -> list[dict]:
 # --------------------------------------------------
 
 
+# Sample customer phrasings stored inside FAQ chunks
+CALLER_PHRASINGS = re.compile(r"Callers say:\n(?:- .+\n?)+\s*")
+
+
 @tool
 def search_bank_related_queries(queries: list[str]) -> str:
     """
@@ -151,6 +162,9 @@ def search_bank_related_queries(queries: list[str]) -> str:
     Args:
         queries: One search query for each independent banking
             intent in the customer's message. Cover every intent.
+            Every question about HDFC Bank counts, including
+            jobs and hiring, even if the knowledge base may not
+            cover it.
             If there is only one intent, give only one query.
             No duplicates.
 
@@ -194,24 +208,12 @@ def search_bank_related_queries(queries: list[str]) -> str:
     if not documents:
         return "No relevant information found in the banking knowledge base."
 
-    results = []
-
-    for index, doc in enumerate(documents, 1):
-        results.append(
-            {
-                "document_number": index,
-                "document_id": doc.get("doc_id"),
-                "title": doc.get("title"),
-                "relevance_score": round(doc.get("rerank_score", 0), 4),
-                "search_queries": doc.get("search_queries", []),
-                "content": doc.get("content"),
-            }
-        )
-
-    return json.dumps(
-        {"total_documents": len(results), "documents": results},
-        indent=2,
-        ensure_ascii=False,
+    # Plain text keeps the prompt small. Each chunk already starts with
+    # its title and section, and the list is in reranked order.
+    # "Callers say" lines only help search and reranking, which are done
+    # by now, so the LLM does not need them.
+    return "\n\n---\n\n".join(
+        CALLER_PHRASINGS.sub("", doc["content"]) for doc in documents
     )
 
 
@@ -219,8 +221,35 @@ def search_bank_related_queries(queries: list[str]) -> str:
 # 6. Create LangGraph agent
 # --------------------------------------------------
 
+MAX_TURNS = 6  # customer messages the LLM sees, including the current one
+
+
+def trim_history(state):
+    """Shrink what the LLM reads. The saved conversation is not changed."""
+
+    messages = state["messages"]
+    turns = [i for i, m in enumerate(messages) if isinstance(m, HumanMessage)]
+
+    first = turns[-MAX_TURNS] if len(turns) > MAX_TURNS else 0
+    current = turns[-1] if turns else 0
+
+    return {
+        "llm_input_messages": [
+            m.model_copy(update={"content": "[old search result removed]"})
+            if isinstance(m, ToolMessage) and i < current
+            else m
+            for i, m in enumerate(messages)
+            if i >= first
+        ]
+    }
+
+
 agent = create_react_agent(
-    llm, tools=[search_bank_related_queries], prompt=system_prompt, checkpointer=memory
+    llm,
+    tools=[search_bank_related_queries],
+    prompt=system_prompt,
+    checkpointer=memory,
+    pre_model_hook=trim_history,
 )
 
 # --------------------------------------------------
