@@ -37,91 +37,15 @@ llm = ChatGroq(
     model="openai/gpt-oss-120b", groq_api_key=os.getenv("GROQ_API_KEY"), temperature=0
 )
 
-# Separate LLM for generating search queries
-query_llm = ChatGroq(
-    model="openai/gpt-oss-20b", groq_api_key=os.getenv("GROQ_API_KEY"), temperature=0
-)
-
-
 # --------------------------------------------------
-# 2. Generate multiple search queries
+# 2. Clean the search queries written by the agent LLM
 # --------------------------------------------------
 
 
-def generate_search_queries(user_question: str) -> list[str]:
+def clean_queries(queries: list[str]) -> list[str]:
+    """Drop blank and repeated queries, keeping the order."""
 
-    prompt = f"""
-You are a search query generation system for a banking
-customer support knowledge base.
-
-Your task is to identify all independent banking intents
-in the user's message.
-
-Generate one search query for each independent intent.
-
-Rules:
-1. Preserve the original meaning.
-   Always write the queries in clear English, even if
-   the user writes in Hindi or Hinglish. Keep words like
-   debit or credit and product names, and mention HDFC Bank.
-2. Make queries specific and suitable for vector search.
-3. Include relevant product names and banking terms.
-4. Do not generate duplicate queries.
-5. If the message contains only one intent, generate
-   only one query.
-6. Do not answer the user's question.
-7. Return ONLY a valid JSON array of strings.
-
-Example:
-
-User:
-I lost my debit card and want to know the charges
-for opening a savings account.
-
-Output:
-[
-    "Procedure for reporting a lost or stolen debit card",
-    "Savings account opening charges and fees"
-]
-
-User question:
-{user_question}
-"""
-
-    response = query_llm.invoke(prompt)
-
-    try:
-        content = response.content
-
-        # Handle models returning structured content
-        if isinstance(content, list):
-            content = "".join(
-                item.get("text", "") if isinstance(item, dict) else str(item)
-                for item in content
-            )
-
-        content = str(content).strip()
-
-        # Handle JSON inside markdown fences
-        if content.startswith("```"):  # START READING FROM HERE...
-            content = content.replace("```json", "")
-            content = content.replace("```", "").strip()
-
-        queries = json.loads(content)
-
-        if not isinstance(queries, list):
-            raise ValueError("Expected a JSON array")
-
-        queries = [q.strip() for q in queries if isinstance(q, str) and q.strip()]
-
-        if not queries:
-            return [user_question]
-
-        return queries
-
-    except (ValueError, TypeError, json.JSONDecodeError):
-        print("Query generation failed. Using original query.")
-        return [user_question]
+    return list(dict.fromkeys(q.strip() for q in queries if q.strip()))
 
 
 # --------------------------------------------------
@@ -209,7 +133,7 @@ def merge_documents(documents: list[dict]) -> list[dict]:
 
 
 @tool
-def search_bank_related_queries(question: str) -> str:
+def search_bank_related_queries(queries: list[str]) -> str:
     """
     Retrieve verified banking information from the knowledge base.
 
@@ -220,27 +144,40 @@ def search_bank_related_queries(question: str) -> str:
     personal introductions, casual conversation AND banking
     questions.
 
-    Pass a standalone question that someone new to the chat
-    would understand. Replace words like "that", "it" or
-    "this" with what they refer to in the conversation,
-    including the product and the action. Keep every question
-    the customer asked and add nothing else.
-
     Supports multiple independent banking intents:
     accounts, cards, payments, fees, loans, policies,
     transactions, fraud, disputes and bank updates.
 
-    Automatically generates multiple search queries,
-    performs parallel retrieval, reranks results,
-    and merges duplicate documents.
+    Args:
+        queries: One search query for each independent banking
+            intent in the customer's message. Cover every intent.
+            If there is only one intent, give only one query.
+            No duplicates.
+
+            Each query must be standalone: replace words like
+            "that", "it" or "this" with what they refer to in
+            the conversation, including the product and action.
+            Preserve the meaning and add nothing else.
+
+            Always write in clear English, even if the customer
+            writes in Hindi or Hinglish. Make each query specific
+            and suitable for vector search. Keep words like
+            debit or credit and product names, and mention
+            HDFC Bank.
+
+            Example: "I lost my debit card and want to know the
+            charges for opening a savings account" becomes
+            ["HDFC Bank procedure for reporting a lost or stolen
+            debit card", "HDFC Bank savings account opening
+            charges and fees"]
     """
 
-    print(f"\nTOOL INPUT: {question}")
+    queries = clean_queries(queries)
 
-    # Generate independent queries
-    queries = generate_search_queries(question)
+    if not queries:
+        return "No search query was given. Call the tool again with one."
 
-    print("\n--- GENERATED SEARCH QUERIES ---")
+    print("\n--- SEARCH QUERIES ---")
 
     for i, query in enumerate(queries, 1):
         print(f"{i}. {query}")
@@ -312,8 +249,7 @@ def stream_chat(user_message: str, thread_id: str = "customer_1") -> Iterator[st
         config=config,
         stream_mode="messages",
     ):
-        # Only the main agent's words. This skips the tool results and the
-        # search-query LLM, which runs inside the "tools" node.
+        # Only the main agent's words. This skips the tool results.
         if metadata.get("langgraph_node") != "agent":
             continue
 
